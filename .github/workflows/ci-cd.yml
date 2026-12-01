@@ -1,0 +1,64 @@
+name: Ticket tracker CI/CD
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-dev.txt
+      - run: flake8 app.py test_app.py
+      - run: bandit -ll app.py
+      - run: pytest -v
+  dev:
+    needs: checks
+    runs-on: ubuntu-latest
+    environment: DEV
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose build dev
+      - run: docker compose up -d dev
+      - run: bash demo-checks.sh dev 8001
+      - if: always()
+        run: docker compose logs dev
+      - if: always()
+        run: docker compose down -v
+  prod:
+    needs: dev
+    runs-on: ubuntu-latest
+    environment: PROD
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose build prod
+      - run: docker compose up -d prod
+      - run: bash demo-checks.sh prod 8000
+      - if: always()
+        run: docker compose logs prod
+      - if: always()
+        run: docker compose down -v
+  notify:
+    needs: [checks, dev, prod]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send Slack notification
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          CHECKS: ${{ needs.checks.result }}
+          DEV: ${{ needs.dev.result }}
+          PROD: ${{ needs.prod.result }}
+          RUN_LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$SLACK_WEBHOOK_URL" ]; then
+            echo "Slack secret missing"
+            exit 1
+          fi
+          jq -n --arg text "Lab 5.1 | Checks: $CHECKS | DEV: $DEV | PROD: $PROD | $RUN_LINK" '{text:$text}' > payload.json
+          curl --fail --silent --show-error -H 'Content-Type: application/json' --data @payload.json "$SLACK_WEBHOOK_URL"
