@@ -1,0 +1,18 @@
+services:
+  dev:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    ports:
+      - "127.0.0.1:8001:8000"
+    volumes:
+      - dev-data:/data
+  prod:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - prod-data:/data
+volumes:
+  dev-data:
+  prod-data:
